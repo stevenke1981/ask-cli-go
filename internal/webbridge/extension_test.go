@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -56,5 +57,26 @@ func TestExtensionManifestUsesMinimalPermissions(t *testing.T) {
 		!slices.Contains(manifest.ContentScripts[0].Matches, "https://chatgpt.com/*") ||
 		!slices.Contains(manifest.ContentScripts[0].JS, "content.js") {
 		t.Fatalf("unexpected content scripts: %#v", manifest.ContentScripts)
+	}
+}
+
+func TestContentScriptHandlesReusedChatGPTTabs(t *testing.T) {
+	contentPath := filepath.Join(
+		"..", "..", "extension", "chatgpt-bridge", "content.js",
+	)
+	data, err := os.ReadFile(contentPath)
+	if err != nil {
+		t.Fatalf("read content script: %v", err)
+	}
+	content := string(data)
+
+	for _, required := range []string{
+		`window.addEventListener("hashchange", startBridgeFromFragment)`,
+		`window.addEventListener("pageshow", startBridgeFromFragment)`,
+		`port < 1 || port > 65535`,
+	} {
+		if !strings.Contains(content, required) {
+			t.Fatalf("content script lacks %q", required)
+		}
 	}
 }

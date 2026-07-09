@@ -13,12 +13,15 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 )
 
 const maxResultBodyBytes = 2 << 20
+
+var allowedBridgeOrigins = []string{"https://chatgpt.com", "https://chat.openai.com"}
 
 // Task is one prompt handed to the Chrome extension.
 type Task struct {
@@ -166,7 +169,10 @@ func (s *Server) baseURL() string {
 }
 
 func (s *Server) handleTask(w http.ResponseWriter, r *http.Request) {
-	s.setBridgeHeaders(w)
+	if !s.setBridgeHeaders(w, r) {
+		http.Error(w, "origin not allowed", http.StatusForbidden)
+		return
+	}
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -190,7 +196,10 @@ func (s *Server) handleTask(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleResult(w http.ResponseWriter, r *http.Request) {
-	s.setBridgeHeaders(w)
+	if !s.setBridgeHeaders(w, r) {
+		http.Error(w, "origin not allowed", http.StatusForbidden)
+		return
+	}
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -231,11 +240,29 @@ func (s *Server) authenticate(candidate string) bool {
 	return subtle.ConstantTimeCompare([]byte(candidate), []byte(s.token)) == 1
 }
 
-func (s *Server) setBridgeHeaders(w http.ResponseWriter) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
+func (s *Server) setBridgeHeaders(w http.ResponseWriter, r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if !isAllowedOrigin(origin) {
+		return false
+	}
+	if origin != "" {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Vary", "Origin")
+	}
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 	w.Header().Set("Cache-Control", "no-store")
+	return true
+}
+
+func isAllowedOrigin(origin string) bool {
+	if origin == "" {
+		return true
+	}
+	if slices.Contains(allowedBridgeOrigins, origin) {
+		return true
+	}
+	return strings.HasPrefix(origin, "chrome-extension://")
 }
 
 func randomHex(byteCount int) (string, error) {

@@ -21,6 +21,8 @@ const STOP_BUTTON_SELECTORS = [
 ];
 
 startBridgeFromFragment();
+window.addEventListener("hashchange", startBridgeFromFragment);
+window.addEventListener("pageshow", startBridgeFromFragment);
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type !== "ask-cli-task") {
@@ -42,7 +44,7 @@ function startBridgeFromFragment() {
   const values = new URLSearchParams(window.location.hash.slice(1));
   const token = values.get("ask-cli-token") || "";
   const port = Number(values.get("ask-cli-port"));
-  if (!/^[a-f0-9]{64}$/.test(token) || !Number.isInteger(port)) {
+  if (!/^[a-f0-9]{64}$/.test(token) || !Number.isInteger(port) || port < 1 || port > 65535) {
     return;
   }
 

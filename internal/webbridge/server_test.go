@@ -89,6 +89,50 @@ func TestServerRejectsWrongToken(t *testing.T) {
 	}
 }
 
+func TestServerRejectsDisallowedOrigin(t *testing.T) {
+	server := startTestServer(t)
+	request, err := http.NewRequest(http.MethodGet, server.baseURL()+"/v1/task?token="+url.QueryEscape(server.token), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Origin", "https://evil.example")
+
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", response.StatusCode)
+	}
+}
+
+func TestServerAllowsChatGPTAndExtensionOrigins(t *testing.T) {
+	for _, origin := range []string{"https://chatgpt.com", "chrome-extension://abcdefghijklmnop"} {
+		t.Run(origin, func(t *testing.T) {
+			server := startTestServer(t)
+			request, err := http.NewRequest(http.MethodGet, server.baseURL()+"/v1/task?token="+url.QueryEscape(server.token), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Header.Set("Origin", origin)
+
+			response, err := http.DefaultClient.Do(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer response.Body.Close()
+			if response.StatusCode != http.StatusOK {
+				body, _ := io.ReadAll(response.Body)
+				t.Fatalf("status = %d, body = %s", response.StatusCode, body)
+			}
+			if got := response.Header.Get("Access-Control-Allow-Origin"); got != origin {
+				t.Fatalf("Access-Control-Allow-Origin = %q, want %q", got, origin)
+			}
+		})
+	}
+}
+
 func TestServerRejectsWrongResultID(t *testing.T) {
 	server := startTestServer(t)
 	body, _ := json.Marshal(Result{ID: "wrong", Content: "ignored"})
