@@ -20,7 +20,7 @@ Browser automation (rod) is retained optionally for `dump` and `screenshot` comm
 | AC1 | `go build ./...` passes | ✓ PASS | Compiles without errors |
 | AC2 | `go vet ./...` passes | ✓ PASS | No warnings |
 | AC3 | `gofmt -d .` shows no diffs | ✓ PASS | Formatted correctly |
-| AC4 | `go test ./...` passes (no tests yet) | ✓ PASS | No test files, no failures |
+| AC4 | `go test ./...` passes | ✓ PASS | Multi-provider, bridge, app, CLI, and profile tests pass |
 | AC5 | `go run ./cmd/ask --help` shows all commands | ✓ PASS | Help with Commands and Flags |
 | AC6 | `go run ./cmd/ask --backend api --help` shows "api" default | ✓ PASS | Default is now "api" |
 | AC7 | `go run ./cmd/ask login --help` shows Chrome extraction description | ✓ PASS | Updated description without browser mention |
@@ -92,8 +92,8 @@ ask login
 | Browser-based `--new` session creation | Deferred | Only needed for browser mode |
 | Image upload `--image` | Deferred | Requires browser mode |
 | Image download `--image-output` | Deferred | Requires browser mode |
-| Full rod backend implementation | Stub | Only dump/screenshot may be completed |
-| chromedp backend | Stub | Same as rod |
-| Unit tests | Not started | Phase 6 |
-| Release packaging | Not started | Phase 7 |
+| Full rod backend implementation | Implemented | Authenticated browser E2E still required |
+| chromedp backend | Stub | Explicitly not implemented; use web, API, or Rod |
+| Unit tests | Implemented | Multi-provider, bridge, app, CLI, platform, and profile coverage |
+| Release packaging | Implemented | Windows amd64, Linux amd64, macOS arm64 plus GitHub Actions artifacts |
 | macOS/Linux cookie decryption | Not supported | DPAPI is Windows-only |

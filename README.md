@@ -185,3 +185,18 @@ Then authorize and ask:
 - `todos.md`：實作任務清單
 - `test.md`：測試計畫
 - `final.md`：最終交付說明
+- `CHECKUP_REPORT.md`：專案健康檢查與改善紀錄
+
+## 開發與 Release
+
+```powershell
+go fmt ./...
+go mod tidy -diff
+go vet ./...
+go test ./... -count=1
+go build -trimpath -o dist/ask.exe ./cmd/ask
+```
+
+`make build-all` 會交叉編譯 Windows amd64、Linux amd64 與 macOS arm64。
+GitHub Actions 會在 Windows 與 Linux 執行測試，並上傳三平台 binary 與
+SHA-256 checksums；瀏覽器登入式 E2E 仍需在實際授權環境執行。

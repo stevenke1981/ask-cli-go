@@ -558,7 +558,7 @@ go:
 
 可視為完成的最低標準：
 
-- [ ] `go test ./...` 通過
+- [x] `go test ./...` 通過（2026-07-10，Windows amd64 / Go 1.26.2）
 - [ ] Windows 手動 E2E 通過
 - [ ] `ask login` 可保存 session
 - [ ] `ask --new "請回覆 OK"` 可回覆
