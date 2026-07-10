@@ -25,6 +25,7 @@ jobs:
       - name: Download dependencies
         run: go mod download
       - name: Verify module files
+        if: runner.os == 'Linux'
         run: go mod tidy -diff
       - name: Vet
         run: go vet ./...
