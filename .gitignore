@@ -8,9 +8,15 @@ dist/
 
 # Test binary
 *.test
+*.out
+coverage
+app_cov
+$covPath
+coverage.out
 
 # Go workspace
 go.work
+go.work.sum
 
 # IDE
 .idea/
@@ -24,3 +30,12 @@ Thumbs.db
 
 # Data
 sessions/
+
+# Local agent/index state
+.codebase-memory/
+.opencode/
+${PROJECT_ROOT}/
+
+# Temp
+tmp/
+*.tmp

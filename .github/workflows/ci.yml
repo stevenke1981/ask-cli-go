@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Download dependencies
+        run: go mod download
+      - name: Verify module files
+        if: runner.os == 'Linux'
+        run: go mod tidy -diff
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test ./... -count=1 -cover
+
+  release-build:
+    name: Release builds
+    runs-on: ubuntu-latest
+    needs: test
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Build release binaries
+        shell: bash
+        run: |
+          mkdir -p dist
+          version="${GITHUB_REF_NAME:-dev}"
+          commit="${GITHUB_SHA::7}"
+          ldflags="-s -w -X github.com/ask-cli/ask-cli/internal/cli.Version=${version} -X github.com/ask-cli/ask-cli/internal/cli.CommitSHA=${commit}"
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$ldflags" -o dist/ask-windows-amd64.exe ./cmd/ask
+          GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$ldflags" -o dist/ask-linux-amd64 ./cmd/ask
+          GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "$ldflags" -o dist/ask-darwin-arm64 ./cmd/ask
+          cd dist
+          sha256sum ask-* > SHA256SUMS
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v5
+        with:
+          name: ask-cli-${{ github.sha }}
+          path: |
+            dist/ask-windows-amd64.exe
+            dist/ask-linux-amd64
+            dist/ask-darwin-arm64
+            dist/SHA256SUMS
+          if-no-files-found: error

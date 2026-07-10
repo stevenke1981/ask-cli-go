@@ -67,11 +67,11 @@ Browser automation (rod) is retained only for `dump` and `screenshot` commands.
 
 ---
 
-## Phase 4: rod backend (Stub only — no browser launch needed for main flow)
+## Phase 4: rod backend (Implemented — optional for the main web/API flow)
 
 - [x] 加入 rod dependency
-- [x] 實作 `RodBrowser` struct (stub)
-- [x] 實作所有 Browser interface methods (stub)
+- [x] 實作 `RodBrowser` struct
+- [x] 實作所有 Browser interface methods
 - [x] 支援自訂 Chrome path
 - [x] 支援 headless / headful
 
@@ -126,29 +126,29 @@ Browser mode remains available via `--backend rod` for:
 - `ask --backend rod dump` — page HTML dump
 - `ask --backend rod screenshot` — page screenshot
 
-Remaining items (deferred unless browser mode is needed):
+Implemented items (live authenticated E2E remains required before a tagged release):
 
-- [ ] 實作 `FindFirstVisible()`（需 rod 套件）
-- [ ] 實作完整的 `SendPrompt()`（需 rod 套件）
-- [ ] 實作 `WaitForResponseDone()`（需 rod 套件）
-- [ ] 實作 `LatestResponseMarkdown()`（需 rod 套件）
-- [ ] 實作 `NewChat()`（需 rod 套件）
-- [ ] 實作 `AttachImages()`（需 rod 套件）
-- [ ] 實作完整的 `DumpHTML()`（需 rod 套件）
-- [ ] 實作 `Screenshot()`（需 rod 套件）
+- [x] 實作 visible element fallback（整合於 selector candidate loops）
+- [x] 實作完整的 `SendPrompt()`
+- [x] 實作 `WaitForResponseDone()`
+- [x] 實作 `LatestResponseMarkdown()`
+- [x] 實作 `NewChat()`
+- [x] 實作 `AttachImages()`
+- [x] 實作完整的 `DumpHTML()`
+- [x] 實作 `Screenshot()`
 
 ---
 
 ## Phase 6: 測試
 
-- [ ] unit tests：path
-- [ ] unit tests：prompt reader
-- [ ] unit tests：session 快取
-- [ ] unit tests：profile cookie extraction（需要 mock）
-- [ ] unit tests：output writer
-- [ ] integration tests：CLI help
+- [x] unit tests：path
+- [x] unit tests：prompt reader
+- [x] unit tests：session 快取
+- [x] unit tests：profile cookie extraction（使用隔離測試資料）
+- [x] unit tests：output writer
+- [x] integration tests：CLI help
 - [ ] integration tests：login flow (requires Chrome)
-- [ ] Windows 測試
+- [x] Windows 自動化測試（Go 1.26.2 / amd64）
 
 ---
 
@@ -158,10 +158,10 @@ Remaining items (deferred unless browser mode is needed):
 - [x] `make vet`
 - [x] `make test`
 - [x] `make build`
-- [ ] 建立 GitHub Actions
-- [ ] 產出 Windows amd64 binary
-- [ ] 產出 Linux amd64 binary
-- [ ] 產出 macOS arm64 binary
+- [x] 建立 GitHub Actions
+- [x] 產出 Windows amd64 binary
+- [x] 產出 Linux amd64 binary
+- [x] 產出 macOS arm64 binary
 
 ---
 
@@ -174,8 +174,8 @@ Remaining items (deferred unless browser mode is needed):
 - [x] `ask login` 可驗證會話
 - [x] `ask "prompt"` 可直接透過 API 取得回覆
 - [x] `ask get` 顯示會話狀態
-- [ ] `ask --backend rod dump` 可 dump HTML
-- [ ] `ask --backend rod screenshot` 可截圖
-- [ ] `ask --backend rod "prompt"` 可用 browser 模式
-- [ ] 文件完整
-- [ ] 測試通過
+- [ ] `ask --backend rod dump` 可 dump HTML（實作完成，待登入 E2E）
+- [ ] `ask --backend rod screenshot` 可截圖（實作完成，待登入 E2E）
+- [ ] `ask --backend rod "prompt"` 可用 browser 模式（實作完成，待登入 E2E）
+- [x] 核心文件已同步目前架構與 Release 流程
+- [x] 自動化測試通過（不含登入式 E2E）

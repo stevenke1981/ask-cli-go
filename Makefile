@@ -1,4 +1,4 @@
-.PHONY: all build test fmt vet lint clean run help
+.PHONY: all build build-all test fmt vet lint clean run help
 
 APP_NAME := ask
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "0.1.0")
@@ -20,9 +20,9 @@ build:
 	$(GO) build $(GOFLAGS) $(LDFLAGS) -o dist/$(APP_NAME)$(BINARY_EXT) ./cmd/ask
 
 build-all:
-	GOOS=windows GOARCH=amd64 $(GO) build $(GOFLAGS) $(LDFLAGS) -o dist/ask-windows-amd64.exe ./cmd/ask
-	GOOS=linux GOARCH=amd64 $(GO) build $(GOFLAGS) $(LDFLAGS) -o dist/ask-linux-amd64 ./cmd/ask
-	GOOS=darwin GOARCH=arm64 $(GO) build $(GOFLAGS) $(LDFLAGS) -o dist/ask-darwin-arm64 ./cmd/ask
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build $(GOFLAGS) $(LDFLAGS) -o dist/ask-windows-amd64.exe ./cmd/ask
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build $(GOFLAGS) $(LDFLAGS) -o dist/ask-linux-amd64 ./cmd/ask
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build $(GOFLAGS) $(LDFLAGS) -o dist/ask-darwin-arm64 ./cmd/ask
 
 test:
 	$(GO) test ./... -v -count=1
