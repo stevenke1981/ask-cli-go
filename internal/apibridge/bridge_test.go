@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"log"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -218,4 +221,246 @@ func sendChatRequest(t *testing.T, baseURL, model, prompt string) string {
 		t.Fatal("no choices")
 	}
 	return chatResp.Choices[0].Message.Content
+}
+
+// ── Hardening regression tests ──
+
+func TestOversizeBody(t *testing.T) {
+	srv := NewServer()
+	srv.RegisterProvider("chatgpt", &mockProvider{
+		name: "ChatGPT", authenticated: true, promptResponse: "ok",
+	}, "gpt-4o")
+	if err := srv.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	// Build a body larger than maxBodyBytes (1 MiB).
+	big := strings.Repeat("x", maxBodyBytes+1)
+	body := fmt.Sprintf(`{"model":"gpt-4o","messages":[{"role":"user","content":"%s"}]}`, big)
+
+	resp, err := http.Post(srv.BaseURL()+"/v1/chat/completions", "application/json",
+		strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413", resp.StatusCode)
+	}
+	assertJSONError(t, resp)
+}
+
+func TestTrailingJSON(t *testing.T) {
+	srv := NewServer()
+	srv.RegisterProvider("chatgpt", &mockProvider{
+		name: "ChatGPT", authenticated: true, promptResponse: "ok",
+	}, "gpt-4o")
+	if err := srv.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	body := `{"model":"gpt-4o","messages":[{"role":"user","content":"hi"}]}{"extra":true}`
+	resp, err := http.Post(srv.BaseURL()+"/v1/chat/completions", "application/json",
+		strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", resp.StatusCode)
+	}
+	assertJSONError(t, resp)
+}
+
+func TestMethodNotAllowed(t *testing.T) {
+	srv := NewServer()
+	if err := srv.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+		req, err := http.NewRequest(method, srv.BaseURL()+"/v1/chat/completions", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+
+		if resp.StatusCode != http.StatusMethodNotAllowed {
+			t.Errorf("%s: status = %d, want 405", method, resp.StatusCode)
+		}
+		if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
+			t.Errorf("%s: Content-Type = %q, want application/json", method, ct)
+		}
+		if allow := resp.Header.Get("Allow"); allow == "" {
+			t.Errorf("%s: missing Allow header", method)
+		}
+	}
+}
+
+func TestProviderErrorRedaction(t *testing.T) {
+	srv := NewServer()
+	srv.RegisterProvider("chatgpt", &mockProvider{
+		name: "ChatGPT", authenticated: true,
+		promptError: fmt.Errorf("internal: secret-token-abc123 connection refused"),
+	}, "gpt-4o")
+	if err := srv.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	resp := postChat(t, srv.BaseURL(), "gpt-4o", "hi")
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502", resp.StatusCode)
+	}
+
+	var body map[string]string
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	msg := body["error"]
+	if strings.Contains(msg, "secret-token-abc123") {
+		t.Fatalf("internal error leaked: %q", msg)
+	}
+	if msg != "provider error" {
+		t.Fatalf("error = %q, want %q", msg, "provider error")
+	}
+}
+
+func TestProviderErrorLoggedNotLeaked(t *testing.T) {
+	var logBuf bytes.Buffer
+	previousLogWriter := log.Writer()
+	log.SetOutput(&logBuf)
+	defer log.SetOutput(previousLogWriter)
+
+	srv := NewServer()
+	srv.RegisterProvider("chatgpt", &mockProvider{
+		name: "ChatGPT", authenticated: true,
+		promptError: fmt.Errorf("dial tcp 10.0.0.1:443: secret-token-xyz"),
+	}, "gpt-4o")
+	if err := srv.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	resp := postChat(t, srv.BaseURL(), "gpt-4o", "hi")
+	defer resp.Body.Close()
+
+	// Client body must NOT contain the internal error.
+	var body map[string]string
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(body["error"], "secret-token-xyz") {
+		t.Fatalf("internal error leaked to client: %q", body["error"])
+	}
+
+	// Server log MUST contain provider name and internal error for diagnosis.
+	logged := logBuf.String()
+	if !strings.Contains(logged, "ChatGPT") {
+		t.Fatalf("server log missing provider name, got: %q", logged)
+	}
+	if !strings.Contains(logged, "secret-token-xyz") {
+		t.Fatalf("server log missing internal error detail, got: %q", logged)
+	}
+}
+
+func TestProviderContextCanceled(t *testing.T) {
+	srv := NewServer()
+	srv.RegisterProvider("chatgpt", &mockProvider{
+		name: "ChatGPT", authenticated: true,
+		promptError: context.Canceled,
+	}, "gpt-4o")
+	if err := srv.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	resp := postChat(t, srv.BaseURL(), "gpt-4o", "hi")
+	defer resp.Body.Close()
+
+	if resp.StatusCode != 499 {
+		t.Fatalf("status = %d, want 499", resp.StatusCode)
+	}
+	assertJSONError(t, resp)
+}
+
+func TestProviderDeadlineExceeded(t *testing.T) {
+	srv := NewServer()
+	srv.RegisterProvider("chatgpt", &mockProvider{
+		name: "ChatGPT", authenticated: true,
+		promptError: context.DeadlineExceeded,
+	}, "gpt-4o")
+	if err := srv.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	resp := postChat(t, srv.BaseURL(), "gpt-4o", "hi")
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusGatewayTimeout {
+		t.Fatalf("status = %d, want 504", resp.StatusCode)
+	}
+	assertJSONError(t, resp)
+}
+
+func TestUnknownFieldsAccepted(t *testing.T) {
+	srv := NewServer()
+	srv.RegisterProvider("chatgpt", &mockProvider{
+		name: "ChatGPT", authenticated: true, promptResponse: "ok",
+	}, "gpt-4o")
+	if err := srv.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	body := `{"model":"gpt-4o","messages":[{"role":"user","content":"hi"}],"custom_field":123}`
+	resp, err := http.Post(srv.BaseURL()+"/v1/chat/completions", "application/json",
+		strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (unknown fields must not break)", resp.StatusCode)
+	}
+}
+
+// ── Test helpers ──
+
+func postChat(t *testing.T, baseURL, model, prompt string) *http.Response {
+	t.Helper()
+	body := fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":%q}]}`, model, prompt)
+	resp, err := http.Post(baseURL+"/v1/chat/completions", "application/json",
+		strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func assertJSONError(t *testing.T, resp *http.Response) {
+	t.Helper()
+	if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("Content-Type = %q, want application/json", ct)
+	}
+	var body map[string]string
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("error body not valid JSON: %v", err)
+	}
+	if _, ok := body["error"]; !ok {
+		t.Fatal("error response missing 'error' key")
+	}
 }

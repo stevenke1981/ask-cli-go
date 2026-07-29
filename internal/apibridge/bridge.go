@@ -14,11 +14,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
 	"sync"
 	"time"
+)
+
+const (
+	// maxBodyBytes is the upper bound for request bodies (1 MiB).
+	maxBodyBytes = 1 << 20
 )
 
 // ── Provider interface ──
@@ -132,13 +138,30 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodPost {
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		w.Header().Set("Allow", "POST, OPTIONS")
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 
+	// Enforce body size limit to prevent unbounded memory use.
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+
+	dec := json.NewDecoder(r.Body)
 	var req ChatRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := dec.Decode(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeJSONError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			return
+		}
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	// Reject trailing content after the first JSON object.
+	var trailing json.RawMessage
+	if err := dec.Decode(&trailing); err != io.EOF {
+		writeJSONError(w, http.StatusBadRequest, "request body must contain exactly one JSON object")
 		return
 	}
 
@@ -175,7 +198,8 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	response, err := provider.SendPrompt(ctx, prompt)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("%s error: %v", provider.Name(), err))
+		log.Printf("[apibridge] provider %s failed: %v", provider.Name(), err)
+		writeProviderError(w, err)
 		return
 	}
 
@@ -203,7 +227,8 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodGet {
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		w.Header().Set("Allow", "GET, OPTIONS")
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 
@@ -255,6 +280,19 @@ func setJSONHeaders(w http.ResponseWriter) {
 func writeJSONError(w http.ResponseWriter, code int, message string) {
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(map[string]string{"error": message})
+}
+
+// writeProviderError maps provider errors to appropriate HTTP statuses
+// without leaking internal error details to the client.
+func writeProviderError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, context.Canceled):
+		writeJSONError(w, 499, "request canceled")
+	case errors.Is(err, context.DeadlineExceeded):
+		writeJSONError(w, http.StatusGatewayTimeout, "provider timeout")
+	default:
+		writeJSONError(w, http.StatusBadGateway, "provider error")
+	}
 }
 
 func buildPrompt(messages []ChatMessage) string {

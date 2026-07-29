@@ -149,6 +149,12 @@ Then authorize and ask:
 | `bridge` | API Bridge server (OpenAI-compatible) | All |
 | `rod`/`chromedp` | Browser automation | ChatGPT |
 
+### API Bridge request boundary
+
+- `POST /v1/chat/completions` accepts one JSON object with a maximum request body of 1 MiB.
+- Error responses use `application/json` with an `error` field. Oversized requests return `413`, provider timeouts return `504`, canceled requests return `499`, and other provider failures return `502`.
+- Provider error details are retained in server logs and are not returned to API clients.
+
 ## 架構
 
 ```
